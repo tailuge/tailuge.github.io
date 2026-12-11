@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Driving Control Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #141619;
+      color: #e5e7eb;
+      overflow: hidden;
+      height: 100dvh;
+      width: 100vw;
+    }
+    .pedal-track {
+      position: relative;
+      width: 60px;
+      height: 100%;
+      min-height: 110px;
+      background-color: #1f2328;
+      border: 1px solid #323842;
+      border-radius: 10px;
+      touch-action: none;
+      cursor: ns-resize;
+    }
+    @media (min-width: 640px) {
+      .pedal-track {
+        width: 72px;
+        min-height: 140px;
+      }
+    }
+    .pedal-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      border-radius: 9px 9px 0 0;
+      pointer-events: none;
+    }
+    .pedal-thumb {
+      position: absolute;
+      left: 4px;
+      right: 4px;
+      height: 22px;
+      background-color: #e5e7eb;
+      border: 2px solid #141619;
+      border-radius: 6px;
+      transform: translateY(-50%);
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pedal-thumb::after {
+      content: '';
+      width: 22px;
+      height: 2px;
+      background-color: #4b5563;
+      border-radius: 1px;
+    }
+    input[type="range"].slope-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #2b3038;
+      height: 6px;
+      border-radius: 3px;
+      outline: none;
+    }
+    input[type="range"].slope-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #e5e7eb;
+      cursor: pointer;
+      border: 2px solid #141619;
+    }
+    input[type="range"].slope-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #e5e7eb;
+      cursor: pointer;
+      border: 2px solid #141619;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-[100dvh] w-screen bg-[#141619] text-neutral-200 overflow-hidden">
+
+  <!-- UPPER HALF: VEHICLE VISUALISATION -->
+  <section class="relative flex flex-col justify-between h-[40%] sm:h-[45%] w-full bg-[#191c20] border-b border-neutral-800 overflow-hidden">
+    <!-- Top bar: Slope control & Status -->
+    <div class="z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-6 sm:py-3 bg-[#141619]/80 border-b border-neutral-800/80">
+      <div class="flex items-center gap-2 sm:gap-3">
+        <label for="slope-input" class="text-[11px] sm:text-xs font-semibold tracking-wider uppercase text-neutral-400">
+          Slope
+        </label>
+        <input
+          id="slope-input"
+          type="range"
+          min="-15"
+          max="15"
+          step="1"
+          value="0"
+          class="slope-slider w-24 sm:w-40"
+        />
+        <span id="slope-value" class="text-xs sm:text-sm font-mono font-semibold text-neutral-100 w-10 text-right">0°</span>
+      </div>
+
+      <div class="flex items-center gap-3 text-[11px] sm:text-xs font-mono">
+        <span id="status-engine" class="px-2 py-0.5 rounded bg-neutral-800 text-neutral-400 font-semibold">ENG: OFF</span>
+        <span id="status-gear" class="px-2 py-0.5 rounded bg-neutral-800 text-neutral-200 font-semibold">GEAR: N</span>
+        <span id="status-brake" class="px-2 py-0.5 rounded bg-amber-950/60 text-amber-400 border border-amber-700/40 font-semibold">HB: ON</span>
+      </div>
+    </div>
+
+    <!-- Rev Counter (Tachometer) Dial -->
+    <div class="absolute bottom-2 left-2 sm:bottom-3 sm:left-4 z-10 flex flex-col items-center bg-[#141619]/85 border border-neutral-800 rounded-xl px-2.5 py-1.5 backdrop-blur-sm">
+      <svg viewBox="0 0 120 75" class="w-24 h-14 sm:w-32 sm:h-20" aria-label="Rev counter">
+        <!-- Base Arc -->
+        <path d="M 16 62 A 44 44 0 0 1 104 62" fill="none" stroke="#2b3038" stroke-width="8" stroke-linecap="round" />
+        <!-- Redline Arc (6k - 7k RPM) -->
+        <path d="M 94 34 A 44 44 0 0 1 104 62" fill="none" stroke="#ef4444" stroke-width="8" stroke-linecap="round" stroke-opacity="0.8" />
+        <!-- Tick labels 0..7 -->
+        <g fill="#9ca3af" font-size="8" font-family="monospace" text-anchor="middle">
+          <text x="15" y="70">0</text>
+          <text x="19" y="42">1</text>
+          <text x="34" y="23">2</text>
+          <text x="60" y="16">3</text>
+          <text x="86" y="23">4</text>
+          <text x="101" y="42">5</text>
+          <text x="106" y="70" fill="#f87171">7</text>
+        </g>
+        <!-- Needle -->
+        <g id="rpm-needle" style="transform-origin: 60px 62px; transform: rotate(-90deg); transition: transform 40ms linear;">
+          <line x1="60" y1="62" x2="60" y2="22" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" />
+          <circle cx="60" cy="62" r="4.5" fill="#e5e7eb" />
+        </g>
+      </svg>
+      <div class="text-[10px] sm:text-xs font-mono text-neutral-300 -mt-1">
+        <span id="rpm-readout">0</span> <span class="text-neutral-500">RPM</span>
+      </div>
+    </div>
+
+    <!-- Side-on Road & Car Stage -->
+    <div class="relative flex-1 flex items-center justify-center w-full overflow-hidden">
+      <!-- Rotating Road Assembly -->
+      <div
+        id="road-assembly"
+        class="relative flex flex-col items-center justify-center w-[150vw] sm:w-[130vw] transition-transform duration-150 ease-out"
+        style="transform: rotate(0deg);"
+      >
+        <!-- Car Container -->
+        <div class="relative flex items-end justify-center w-full h-16 sm:h-24 mb-[-4px]">
+          <div
+            id="car-emoji"
+            class="text-[clamp(3.25rem,11vw,6rem)] leading-none select-none"
+            style="transform: translateX(0px) scaleX(-1);"
+            aria-label="Car"
+          >
+            🚗
+          </div>
+        </div>
+        <!-- Road Surface -->
+        <div class="w-full h-1.5 sm:h-2 bg-neutral-500 rounded-full"></div>
+        <!-- Subtle Road Base -->
+        <div class="w-full h-10 sm:h-14 bg-neutral-900/60 border-t border-neutral-700/40"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LOWER HALF: DRIVING CONTROLS -->
+  <section class="flex-1 flex flex-col justify-between w-full max-w-4xl mx-auto px-2 py-2 sm:px-6 sm:py-4 overflow-hidden">
+
+    <!-- Main Row: Handbrake | Pedals (Sliders + Mechanisms) | Reset & Start -->
+    <div class="flex-1 flex items-stretch justify-between gap-2 sm:gap-5 min-h-0">
+
+      <!-- LEFT: HANDBRAKE -->
+      <div class="flex flex-col items-center justify-center w-20 sm:w-24 md:w-28 shrink-0">
+        <button
+          id="handbrake-btn"
+          type="button"
+          class="w-full h-32 sm:h-40 rounded-xl border-2 flex flex-col items-center justify-center gap-2 transition-colors focus:outline-none"
+        >
+          <!-- Simple Handbrake Lever SVG -->
+          <svg viewBox="0 0 40 40" class="w-7 h-7 sm:w-8 sm:h-8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="28" r="4" />
+            <line id="hb-lever-line" x1="12" y1="24" x2="28" y2="10" />
+            <path d="M8 34h24" stroke-opacity="0.4" />
+          </svg>
+          <span class="text-[10px] sm:text-xs font-bold tracking-wider uppercase">Handbrake</span>
+          <span id="handbrake-state" class="text-xs sm:text-sm font-mono font-bold px-2 py-0.5 rounded">ON</span>
+        </button>
+      </div>
+
+      <!-- CENTER: THREE PEDAL SLIDERS & MECHANISMS -->
+      <div class="flex-1 flex items-stretch justify-center gap-3 sm:gap-8 min-h-0">
+
+        <!-- CLUTCH -->
+        <div class="flex flex-col items-center justify-between flex-1 max-w-[96px] min-h-0">
+          <div class="text-center mb-1">
+            <div class="text-[10px] sm:text-xs font-bold tracking-wider uppercase text-neutral-300">Clutch</div>
+            <div id="clutch-pct" class="text-[11px] sm:text-xs font-mono text-neutral-400">0%</div>
+          </div>
+          <div id="clutch-track" class="pedal-track flex-1" data-pedal="clutch">
+            <div id="clutch-fill" class="pedal-fill bg-sky-500/25" style="height: 0%;"></div>
+            <div id="clutch-thumb" class="pedal-thumb" style="top: 11px;"></div>
+          </div>
+          <!-- SVG Pedal Mechanism -->
+          <svg viewBox="0 0 60 44" class="w-14 h-10 sm:w-16 sm:h-11 mt-1 shrink-0" aria-hidden="true">
+            <circle cx="14" cy="10" r="3.5" fill="#6b7280" />
+            <g id="clutch-arm" style="transform-origin: 14px 10px; transform: rotate(0deg);">
+              <line x1="14" y1="10" x2="40" y2="30" stroke="#9ca3af" stroke-width="3.5" stroke-linecap="round" />
+              <rect x="35" y="27" width="14" height="6" rx="2" transform="rotate(36 42 30)" fill="#e5e7eb" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- BRAKE -->
+        <div class="flex flex-col items-center justify-between flex-1 max-w-[96px] min-h-0">
+          <div class="text-center mb-1">
+            <div class="text-[10px] sm:text-xs font-bold tracking-wider uppercase text-neutral-300">Brake</div>
+            <div id="brake-pct" class="text-[11px] sm:text-xs font-mono text-neutral-400">0%</div>
+          </div>
+          <div id="brake-track" class="pedal-track flex-1" data-pedal="brake">
+            <div id="brake-fill" class="pedal-fill bg-rose-500/30" style="height: 0%;"></div>
+            <div id="brake-thumb" class="pedal-thumb" style="top: 11px;"></div>
+          </div>
+          <!-- SVG Pedal Mechanism -->
+          <svg viewBox="0 0 60 44" class="w-14 h-10 sm:w-16 sm:h-11 mt-1 shrink-0" aria-hidden="true">
+            <circle cx="14" cy="10" r="3.5" fill="#6b7280" />
+            <g id="brake-arm" style="transform-origin: 14px 10px; transform: rotate(0deg);">
+              <line x1="14" y1="10" x2="40" y2="30" stroke="#9ca3af" stroke-width="3.5" stroke-linecap="round" />
+              <rect x="35" y="27" width="14" height="6" rx="2" transform="rotate(36 42 30)" fill="#e5e7eb" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- ACCELERATOR -->
+        <div class="flex flex-col items-center justify-between flex-1 max-w-[96px] min-h-0">
+          <div class="text-center mb-1">
+            <div class="text-[10px] sm:text-xs font-bold tracking-wider uppercase text-neutral-300">Accel</div>
+            <div id="accelerator-pct" class="text-[11px] sm:text-xs font-mono text-neutral-400">0%</div>
+          </div>
+          <div id="accelerator-track" class="pedal-track flex-1" data-pedal="accelerator">
+            <div id="accelerator-fill" class="pedal-fill bg-emerald-500/25" style="height: 0%;"></div>
+            <div id="accelerator-thumb" class="pedal-thumb" style="top: 11px;"></div>
+          </div>
+          <!-- SVG Pedal Mechanism -->
+          <svg viewBox="0 0 60 44" class="w-14 h-10 sm:w-16 sm:h-11 mt-1 shrink-0" aria-hidden="true">
+            <circle cx="14" cy="10" r="3.5" fill="#6b7280" />
+            <g id="accelerator-arm" style="transform-origin: 14px 10px; transform: rotate(0deg);">
+              <line x1="14" y1="10" x2="40" y2="30" stroke="#9ca3af" stroke-width="3.5" stroke-linecap="round" />
+              <rect x="35" y="27" width="14" height="6" rx="2" transform="rotate(36 42 30)" fill="#e5e7eb" />
+            </g>
+          </svg>
+        </div>
+
+      </div>
+
+      <!-- RIGHT: RESET & ENGINE START -->
+      <div class="flex flex-col items-center justify-center gap-2 w-18 sm:w-24 shrink-0">
+        <button
+          id="reset-btn"
+          type="button"
+          class="w-full py-1.5 sm:py-2 px-2 rounded-lg border border-neutral-700 bg-neutral-800/80 hover:bg-neutral-700 text-[10px] sm:text-xs font-bold tracking-wider uppercase text-neutral-300 transition-colors focus:outline-none"
+        >
+          Reset
+        </button>
+
+        <button
+          id="start-btn"
+          type="button"
+          class="w-full h-24 sm:h-28 rounded-xl border-2 flex flex-col items-center justify-center gap-1.5 transition-colors focus:outline-none"
+        >
+          <span id="engine-dot" class="w-3 h-3 rounded-full"></span>
+          <span class="text-xs sm:text-sm font-bold tracking-wider uppercase">Start</span>
+          <span id="engine-label" class="text-[10px] sm:text-xs font-mono font-semibold">OFF</span>
+        </button>
+      </div>
+
+    </div>
+
+    <!-- BOTTOM: COMPACT GEAR SELECTOR -->
+    <div class="flex items-center justify-center gap-2 pt-2 mt-1 border-t border-neutral-800/80 shrink-0">
+      <span class="text-[10px] sm:text-xs font-semibold tracking-wider uppercase text-neutral-500 mr-1">Gear</span>
+      <div class="inline-flex rounded-lg bg-[#1f2328] p-1 border border-neutral-800 gap-1">
+        <button type="button" data-gear="R" class="gear-btn px-4 py-1.5 sm:px-6 sm:py-2 rounded-md text-xs sm:text-sm font-mono font-bold transition-colors">R</button>
+        <button type="button" data-gear="N" class="gear-btn px-4 py-1.5 sm:px-6 sm:py-2 rounded-md text-xs sm:text-sm font-mono font-bold transition-colors">N</button>
+        <button type="button" data-gear="1" class="gear-btn px-4 py-1.5 sm:px-6 sm:py-2 rounded-md text-xs sm:text-sm font-mono font-bold transition-colors">1</button>
+      </div>
+    </div>
+
+  </section>
+
+  <script>
+    // Central application state
+    const state = {
+      slopeAngle: 0,          // -15 to +15 degrees
+      clutchPosition: 0,      // 0 (released) to 100 (fully pressed)
+      brakePosition: 0,       // 0 to 100
+      acceleratorPosition: 0, // 0 to 100
+      handbrake: true,        // true = ON, false = OFF
+      engine: 'OFF',          // 'OFF' | 'ON'
+      stalled: false,         // true if engine stalled
+      rpm: 0,                 // 0 to 7000
+      gear: 'N',              // 'R' | 'N' | '1'
+      position: 0,            // horizontal offset along road (px)
+      velocity: 0             // speed along road (px/s)
+    };
+
+    // DOM references
+    const slopeInput = document.getElementById('slope-input');
+    const slopeValue = document.getElementById('slope-value');
+    const roadAssembly = document.getElementById('road-assembly');
+    const carEmoji = document.getElementById('car-emoji');
+
+    const statusEngine = document.getElementById('status-engine');
+    const statusGear = document.getElementById('status-gear');
+    const statusBrake = document.getElementById('status-brake');
+
+    const rpmNeedle = document.getElementById('rpm-needle');
+    const rpmReadout = document.getElementById('rpm-readout');
+
+    const handbrakeBtn = document.getElementById('handbrake-btn');
+    const handbrakeState = document.getElementById('handbrake-state');
+    const hbLeverLine = document.getElementById('hb-lever-line');
+
+    const resetBtn = document.getElementById('reset-btn');
+    const startBtn = document.getElementById('start-btn');
+    const engineDot = document.getElementById('engine-dot');
+    const engineLabel = document.getElementById('engine-label');
+
+    const gearBtns = document.querySelectorAll('.gear-btn');
+
+    const pedals = {
+      clutch: {
+        track: document.getElementById('clutch-track'),
+        fill: document.getElementById('clutch-fill'),
+        thumb: document.getElementById('clutch-thumb'),
+        pct: document.getElementById('clutch-pct'),
+        arm: document.getElementById('clutch-arm'),
+        key: 'clutchPosition'
+      },
+      brake: {
+        track: document.getElementById('brake-track'),
+        fill: document.getElementById('brake-fill'),
+        thumb: document.getElementById('brake-thumb'),
+        pct: document.getElementById('brake-pct'),
+        arm: document.getElementById('brake-arm'),
+        key: 'brakePosition'
+      },
+      accelerator: {
+        track: document.getElementById('accelerator-track'),
+        fill: document.getElementById('accelerator-fill'),
+        thumb: document.getElementById('accelerator-thumb'),
+        pct: document.getElementById('accelerator-pct'),
+        arm: document.getElementById('accelerator-arm'),
+        key: 'acceleratorPosition'
+      }
+    };
+
+    function renderRpm() {
+      const clampedRpm = Math.max(0, Math.min(7000, state.rpm));
+      // -90deg (0 RPM) to +90deg (7000 RPM)
+      const angle = -90 + (clampedRpm / 7000) * 180;
+      rpmNeedle.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+      rpmReadout.textContent = Math.round(clampedRpm);
+    }
+
+    // Render all UI elements from state
+    function render() {
+      // Slope & Road
+      slopeInput.value = state.slopeAngle;
+      slopeValue.textContent = `${state.slopeAngle}°`;
+      roadAssembly.style.transform = `rotate(${-state.slopeAngle}deg)`;
+
+      // Status bar
+      if (state.engine === 'ON') {
+        statusEngine.textContent = 'ENG: ON';
+        statusEngine.className = 'px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-400 border border-emerald-700/40 font-semibold';
+      } else if (state.stalled) {
+        statusEngine.textContent = 'ENG: STALL';
+        statusEngine.className = 'px-2 py-0.5 rounded bg-rose-950/70 text-rose-400 border border-rose-700/40 font-semibold';
+      } else {
+        statusEngine.textContent = 'ENG: OFF';
+        statusEngine.className = 'px-2 py-0.5 rounded bg-neutral-800 text-neutral-400 font-semibold';
+      }
+
+      statusGear.textContent = `GEAR: ${state.gear}`;
+
+      statusBrake.textContent = `HB: ${state.handbrake ? 'ON' : 'OFF'}`;
+      statusBrake.className = state.handbrake
+        ? 'px-2 py-0.5 rounded bg-amber-950/60 text-amber-400 border border-amber-700/40 font-semibold'
+        : 'px-2 py-0.5 rounded bg-neutral-800 text-neutral-400 font-semibold';
+
+      // Handbrake button
+      if (state.handbrake) {
+        handbrakeBtn.className = 'w-full h-32 sm:h-40 rounded-xl border-2 border-amber-500/70 bg-amber-950/40 text-amber-300 flex flex-col items-center justify-center gap-2 transition-colors focus:outline-none';
+        handbrakeState.textContent = 'ON';
+        handbrakeState.className = 'text-xs sm:text-sm font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
+        hbLeverLine.setAttribute('x2', '28');
+        hbLeverLine.setAttribute('y2', '10');
+      } else {
+        handbrakeBtn.className = 'w-full h-32 sm:h-40 rounded-xl border-2 border-neutral-700 bg-[#1f2328] text-neutral-400 flex flex-col items-center justify-center gap-2 transition-colors focus:outline-none';
+        handbrakeState.textContent = 'OFF';
+        handbrakeState.className = 'text-xs sm:text-sm font-mono font-bold px-2 py-0.5 rounded bg-neutral-800 text-neutral-400';
+        hbLeverLine.setAttribute('x2', '30');
+        hbLeverLine.setAttribute('y2', '24');
+      }
+
+      // Engine Start button
+      if (state.engine === 'ON') {
+        startBtn.className = 'w-full h-24 sm:h-28 rounded-xl border-2 border-emerald-500/70 bg-emerald-950/40 text-emerald-300 flex flex-col items-center justify-center gap-1.5 transition-colors focus:outline-none';
+        engineDot.className = 'w-3 h-3 rounded-full bg-emerald-400';
+        engineLabel.textContent = 'ON';
+      } else {
+        startBtn.className = 'w-full h-24 sm:h-28 rounded-xl border-2 border-neutral-700 bg-[#1f2328] text-neutral-300 flex flex-col items-center justify-center gap-1.5 transition-colors focus:outline-none';
+        engineDot.className = state.stalled ? 'w-3 h-3 rounded-full bg-rose-500' : 'w-3 h-3 rounded-full bg-neutral-600';
+        engineLabel.textContent = state.stalled ? 'STALL' : 'OFF';
+      }
+
+      // Gear buttons
+      gearBtns.forEach((btn) => {
+        const isSelected = btn.dataset.gear === state.gear;
+        btn.className = isSelected
+          ? 'gear-btn px-4 py-1.5 sm:px-6 sm:py-2 rounded-md text-xs sm:text-sm font-mono font-bold bg-neutral-200 text-neutral-900 transition-colors'
+          : 'gear-btn px-4 py-1.5 sm:px-6 sm:py-2 rounded-md text-xs sm:text-sm font-mono font-bold text-neutral-400 hover:text-neutral-200 transition-colors';
+      });
+
+      // Pedals & SVG mechanisms
+      Object.values(pedals).forEach((p) => {
+        const val = state[p.key];
+        p.pct.textContent = `${Math.round(val)}%`;
+        p.fill.style.height = `${val}%`;
+
+        const trackHeight = p.track.clientHeight || 120;
+        const thumbHalf = 11;
+        const usable = Math.max(1, trackHeight - thumbHalf * 2);
+        const topPx = thumbHalf + (val / 100) * usable;
+        p.thumb.style.top = `${topPx}px`;
+
+        // Rotate pedal arm from 0deg (rest) down to 32deg (fully pressed)
+        const angle = (val / 100) * 32;
+        p.arm.style.transform = `rotate(${angle}deg)`;
+      });
+
+      renderRpm();
+    }
+
+    // Event: Slope slider
+    slopeInput.addEventListener('input', (e) => {
+      state.slopeAngle = Number(e.target.value);
+      render();
+    });
+
+    // Event: Handbrake toggle
+    handbrakeBtn.addEventListener('click', () => {
+      state.handbrake = !state.handbrake;
+      render();
+    });
+
+    // Event: Engine Start toggle
+    startBtn.addEventListener('click', () => {
+      if (state.engine === 'OFF') {
+        state.engine = 'ON';
+        state.stalled = false;
+        state.rpm = 800;
+      } else {
+        state.engine = 'OFF';
+        state.stalled = false;
+        state.rpm = 0;
+      }
+      render();
+    });
+
+    // Event: Reset button (preserves slopeAngle)
+    resetBtn.addEventListener('click', () => {
+      state.clutchPosition = 0;
+      state.brakePosition = 0;
+      state.acceleratorPosition = 0;
+      state.handbrake = true;
+      state.engine = 'OFF';
+      state.stalled = false;
+      state.rpm = 0;
+      state.gear = 'N';
+      state.position = 0;
+      state.velocity = 0;
+      render();
+    });
+
+    // Event: Gear selector
+    gearBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.gear = btn.dataset.gear;
+        render();
+      });
+    });
+
+    // Vertical slider drag handling (mouse + touch)
+    function updatePedalFromClientY(pedalObj, clientY) {
+      const rect = pedalObj.track.getBoundingClientRect();
+      const thumbHalf = 11;
+      const minY = rect.top + thumbHalf;
+      const maxY = rect.bottom - thumbHalf;
+      const clamped = Math.min(maxY, Math.max(minY, clientY));
+      const ratio = (clamped - minY) / Math.max(1, maxY - minY);
+      state[pedalObj.key] = Math.round(ratio * 100);
+      render();
+    }
+
+    Object.values(pedals).forEach((pedalObj) => {
+      let dragging = false;
+
+      pedalObj.track.addEventListener('mousedown', (e) => {
+        dragging = true;
+        updatePedalFromClientY(pedalObj, e.clientY);
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        updatePedalFromClientY(pedalObj, e.clientY);
+      });
+
+      window.addEventListener('mouseup', () => {
+        dragging = false;
+      });
+
+      pedalObj.track.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 0) {
+          dragging = true;
+          updatePedalFromClientY(pedalObj, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      pedalObj.track.addEventListener('touchmove', (e) => {
+        if (!dragging || e.touches.length === 0) return;
+        updatePedalFromClientY(pedalObj, e.touches[0].clientY);
+      }, { passive: true });
+
+      pedalObj.track.addEventListener('touchend', () => {
+        dragging = false;
+      });
+    });
+
+    // Re-render on resize so slider thumbs stay aligned
+    window.addEventListener('resize', render);
+
+    // Initial render
+    render();
+
+    // Physics & RPM / Stall loop
+    let lastTime = performance.now();
+    const GRAVITY_PX = 420;      // visual gravity constant (px/s^2)
+    const MAX_DRIVE_ACCEL = 520; // max engine drive acceleration (px/s^2)
+    const BASE_FRICTION = 35;    // rolling friction (px/s^2)
+    const MAX_BRAKE_DECEL = 650; // max braking friction (px/s^2)
+    const STALL_RPM = 500;       // engine stalls below this RPM under load
+
+    function physicsTick(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const clutchEngagement = 1 - state.clutchPosition / 100;
+
+      if (state.handbrake) {
+        state.velocity = 0;
+      } else {
+        const rad = (state.slopeAngle * Math.PI) / 180;
+        const gravityAccel = -GRAVITY_PX * Math.sin(rad);
+
+        const gearDir = state.gear === '1' ? 1 : state.gear === 'R' ? -1 : 0;
+        const driveAccel =
+          state.engine === 'ON'
+            ? gearDir * (state.acceleratorPosition / 100) * clutchEngagement * MAX_DRIVE_ACCEL
+            : 0;
+
+        const appliedAccel = gravityAccel + driveAccel;
+        const totalFriction = BASE_FRICTION + (state.brakePosition / 100) * MAX_BRAKE_DECEL;
+
+        if (Math.abs(state.velocity) < 1 && Math.abs(appliedAccel) <= totalFriction) {
+          state.velocity = 0;
+        } else {
+          const frictionDir = state.velocity !== 0 ? Math.sign(state.velocity) : Math.sign(appliedAccel);
+          const netAccel = appliedAccel - frictionDir * totalFriction;
+          const prevSign = Math.sign(state.velocity);
+          state.velocity += netAccel * dt;
+
+          if (prevSign !== 0 && Math.sign(state.velocity) !== prevSign && Math.abs(appliedAccel) <= totalFriction) {
+            state.velocity = 0;
+          }
+        }
+
+        if (state.velocity !== 0) {
+          state.position += state.velocity * dt;
+          const offScreenLimit = Math.max(window.innerWidth, roadAssembly.clientWidth) * 0.65 + 100;
+          if (state.position > offScreenLimit || state.position < -offScreenLimit) {
+            state.position = 0;
+            state.velocity = 0;
+          }
+        }
+      }
+
+      // Engine RPM & Stall calculation
+      if (state.engine === 'ON') {
+        const freeRevRpm = 800 + (state.acceleratorPosition / 100) * 5700;
+
+        if (state.gear === 'N' || clutchEngagement < 0.05) {
+          state.rpm += (freeRevRpm - state.rpm) * Math.min(1, dt * 8);
+        } else {
+          const wheelRpm = Math.abs(state.velocity) * 18;
+          const loadFactor = clutchEngagement * 0.85;
+          const targetRpm = freeRevRpm * (1 - loadFactor) + wheelRpm * loadFactor;
+          state.rpm += (targetRpm - state.rpm) * Math.min(1, dt * 10);
+
+          if (clutchEngagement > 0.3 && state.rpm < STALL_RPM) {
+            state.engine = 'OFF';
+            state.stalled = true;
+            state.rpm = 0;
+            render();
+          }
+        }
+      } else {
+        state.rpm = 0;
+      }
+
+      renderRpm();
+      carEmoji.style.transform = `translateX(${state.position.toFixed(1)}px) scaleX(-1)`;
+      requestAnimationFrame(physicsTick);
+    }
+
+    requestAnimationFrame(physicsTick);
+  </script>
+</body>
+</html>
+
